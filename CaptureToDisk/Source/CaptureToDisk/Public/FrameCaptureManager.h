@@ -79,6 +79,24 @@ public:
 	UPROPERTY(EditAnywhere, Category="Capture Source")
 	UMaterial* PostProcessMaterial = nullptr;
 
+	// ==================== Dynamic Frame Capture ====================
+
+	// Enable continuous frame capture (captures every frame automatically)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dynamic Capture")
+	bool bEnableContinuousCapture = false;
+
+	// Capture every N frames (1 = every frame, 2 = every other frame, etc.)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dynamic Capture", meta=(ClampMin="1", UIMin="1"))
+	int32 CaptureFrameInterval = 1;
+
+	// Maximum number of frames to capture (0 = unlimited)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dynamic Capture", meta=(ClampMin="0", UIMin="0"))
+	int32 MaxCaptureFrames = 0;
+
+	// Maximum pending render requests in queue (prevents memory overflow)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dynamic Capture", meta=(ClampMin="1", UIMin="1"))
+	int32 MaxPendingRequests = 30;
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
@@ -86,9 +104,23 @@ protected:
 	// RenderRequest Queue
     TQueue<TSharedPtr<FRenderRequestStruct>> RenderRequestQueue;
 	TQueue<TSharedPtr<FRenderRequestStruct>> InThreadRenderRequestQueue; // holding the RenderRequests currently storing to disk
-    
+
 	// Counter for file names
 	int ImgCounter = 0;
+
+	// ==================== Dynamic Capture Tracking ====================
+
+	// Frame counter for interval-based capture
+	int32 FrameCounter = 0;
+
+	// Number of frames captured in current session
+	int32 CapturedFrameCount = 0;
+
+	// Current number of pending render requests
+	int32 PendingRequestCount = 0;
+
+	// Flag to track if capture is currently active
+	bool bIsCaptureActive = false;
 
 	// Prepares SceneCapture2D component for capturing
 	void SetupCaptureComponent();
@@ -148,12 +180,38 @@ protected:
 		}
 	};
 
-public:	
+public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
 	UFUNCTION(BlueprintCallable, Category = "ImageCapture")
     void CaptureNonBlocking();
+
+	// ==================== Dynamic Capture Controls ====================
+
+	// Start continuous frame capture
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Capture")
+	void StartContinuousCapture();
+
+	// Stop continuous frame capture
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Capture")
+	void StopContinuousCapture();
+
+	// Check if continuous capture is currently running
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dynamic Capture")
+	bool IsCaptureActive() const { return bIsCaptureActive; }
+
+	// Get the number of frames captured in current session
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dynamic Capture")
+	int32 GetCapturedFrameCount() const { return CapturedFrameCount; }
+
+	// Get current number of pending render requests
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dynamic Capture")
+	int32 GetPendingRequestCount() const { return PendingRequestCount; }
+
+	// Reset the frame counter (useful for starting a new capture session)
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Capture")
+	void ResetFrameCounter();
 };
 
 

@@ -47,13 +47,48 @@ void AFrameCaptureManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// ==================== Dynamic Continuous Capture ====================
+	if(bEnableContinuousCapture && bIsCaptureActive)
+	{
+		// Check if we've reached the max frame limit
+		if(MaxCaptureFrames > 0 && CapturedFrameCount >= MaxCaptureFrames)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Dynamic Capture: Reached max frame limit (%d frames). Stopping capture."), MaxCaptureFrames);
+			StopContinuousCapture();
+		}
+		else
+		{
+			// Increment frame counter
+			FrameCounter++;
+
+			// Check if it's time to capture based on interval
+			if(FrameCounter >= CaptureFrameInterval)
+			{
+				// Reset frame counter
+				FrameCounter = 0;
+
+				// Check if we have room in the queue (prevent memory overflow)
+				if(PendingRequestCount < MaxPendingRequests)
+				{
+					CaptureNonBlocking();
+					CapturedFrameCount++;
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("Dynamic Capture: Queue full (%d pending). Skipping frame."), PendingRequestCount);
+				}
+			}
+		}
+	}
+
+	// ==================== Process Render Request Queue ====================
 	if(!RenderRequestQueue.IsEmpty()){
         // Peek the next RenderRequest from queue
         TSharedPtr<FRenderRequestStruct> nextRenderRequest = *RenderRequestQueue.Peek();
 
         if(nextRenderRequest){ //nullptr check
             if(nextRenderRequest->RenderFence.IsFenceComplete() && nextRenderRequest->Readback.IsReady()){
-                // Load the image wrapper module 
+                // Load the image wrapper module
                 //IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
 
                 // Get Data from Readback
@@ -61,10 +96,10 @@ void AFrameCaptureManager::Tick(float DeltaTime)
                 if(ImageFormat == ECustomImageFormat::EXR){ // handle float case
                     nextRenderRequest->RawSize = nextRenderRequest->ImageSize.X * nextRenderRequest->ImageSize.Y * sizeof(FFloat16Color);
                 }
-                
+
                 int32 RowPitchInPixels;
                 nextRenderRequest->RawData = nextRenderRequest->Readback.Lock(RowPitchInPixels, nullptr); // Pass RowPitchInPixels and no buffer size
-                
+
                 // Generate image name
                 FString fileName = "";
                 fileName = FPaths::ProjectSavedDir() + SubDirectoryName + "/img" + "_" + ToStringWithLeadingZeros(ImgCounter, NumDigits);
@@ -72,7 +107,7 @@ void AFrameCaptureManager::Tick(float DeltaTime)
 
                 // Pass the raw data, filename, width, height, and format to the async task
                 RunAsyncImageSaveTask(nextRenderRequest, fileName, FrameWidth, FrameHeight, GetRGBFormatFromImageFormat(ImageFormat), ConvertImageFormat(ImageFormat));
-                
+
                 // Increase ImgCounter for file names
                 ImgCounter += 1;
 
@@ -92,6 +127,7 @@ void AFrameCaptureManager::Tick(float DeltaTime)
         if(nextRenderRequest){ //nullptr check
             if(nextRenderRequest->bIsComplete){ //check if complete
                 InThreadRenderRequestQueue.Pop(); // Remove from queue
+                PendingRequestCount--; // Decrement pending count when fully complete
             }
         }
     }
@@ -144,14 +180,14 @@ void AFrameCaptureManager::CaptureNonBlocking(){
         UE_LOG(LogTemp, Error, TEXT("CaptureColorNonBlocking: CaptureComponent was not valid!"));
         return;
     }
-    CaptureComponent->GetCaptureComponent2D()->TextureTarget->TargetGamma = GEngine->GetDisplayGamma(); // 1.2f; 
+    CaptureComponent->GetCaptureComponent2D()->TextureTarget->TargetGamma = GEngine->GetDisplayGamma(); // 1.2f;
 
     // Get RenderConterxt
     FTextureRenderTargetResource* renderTargetResource = CaptureComponent->GetCaptureComponent2D()->TextureTarget->GameThread_GetRenderTargetResource();
-    
-    TSharedPtr<FRenderRequestStruct> renderRequest = 
+
+    TSharedPtr<FRenderRequestStruct> renderRequest =
         MakeShared<FRenderRequestStruct>(
-            renderTargetResource->GetSizeXY(), 
+            renderTargetResource->GetSizeXY(),
             FRHIGPUTextureReadback(TEXT("CameraCaptureManagerReadback")
         )
     );
@@ -165,8 +201,58 @@ void AFrameCaptureManager::CaptureNonBlocking(){
     // Notifiy new task in RenderQueue
     RenderRequestQueue.Enqueue(renderRequest);
 
+    // Increment pending request count
+    PendingRequestCount++;
+
     // Set RenderCommandFence
     renderRequest->RenderFence.BeginFence();
+}
+
+
+// ==================== Dynamic Capture Control Functions ====================
+
+void AFrameCaptureManager::StartContinuousCapture()
+{
+    if(!IsValid(CaptureComponent)){
+        UE_LOG(LogTemp, Error, TEXT("StartContinuousCapture: CaptureComponent is not valid!"));
+        return;
+    }
+
+    if(bIsCaptureActive){
+        UE_LOG(LogTemp, Warning, TEXT("StartContinuousCapture: Capture is already active."));
+        return;
+    }
+
+    bIsCaptureActive = true;
+    bEnableContinuousCapture = true;
+    FrameCounter = 0;
+    CapturedFrameCount = 0;
+
+    UE_LOG(LogTemp, Warning, TEXT("Dynamic Capture Started: Interval=%d, MaxFrames=%d, MaxPending=%d"),
+        CaptureFrameInterval, MaxCaptureFrames, MaxPendingRequests);
+}
+
+void AFrameCaptureManager::StopContinuousCapture()
+{
+    if(!bIsCaptureActive){
+        UE_LOG(LogTemp, Warning, TEXT("StopContinuousCapture: Capture is not active."));
+        return;
+    }
+
+    bIsCaptureActive = false;
+    bEnableContinuousCapture = false;
+
+    UE_LOG(LogTemp, Warning, TEXT("Dynamic Capture Stopped: Captured %d frames total. %d requests still pending."),
+        CapturedFrameCount, PendingRequestCount);
+}
+
+void AFrameCaptureManager::ResetFrameCounter()
+{
+    ImgCounter = 0;
+    FrameCounter = 0;
+    CapturedFrameCount = 0;
+
+    UE_LOG(LogTemp, Warning, TEXT("Frame counters have been reset."));
 }
 
 
