@@ -22,6 +22,10 @@
 
 #include "Misc/FileHelper.h"
 
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerController.h"
+#include "Components/InputComponent.h"
+
 // Sets default values
 AFrameCaptureManager::AFrameCaptureManager()
 {
@@ -34,12 +38,49 @@ AFrameCaptureManager::AFrameCaptureManager()
 void AFrameCaptureManager::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
 	if(CaptureComponent){ // nullptr check
 		SetupCaptureComponent();
 	} else{
 		UE_LOG(LogTemp, Error, TEXT("No CaptureComponent set!"));
 	}
+
+	// Setup keyboard input bindings
+	if(bEnableKeyboardCapture){
+		SetupInputBindings();
+	}
+}
+
+void AFrameCaptureManager::SetupInputBindings()
+{
+	// Get the player controller
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if(!PlayerController){
+		UE_LOG(LogTemp, Warning, TEXT("SetupInputBindings: No PlayerController found!"));
+		return;
+	}
+
+	// Enable input on this actor
+	EnableInput(PlayerController);
+
+	// Create input component if not exists
+	if(!InputComponent){
+		InputComponent = NewObject<UInputComponent>(this);
+		InputComponent->RegisterComponent();
+	}
+
+	// Bind the capture key
+	FInputKeyBinding KeyBinding(FInputChord(CaptureKey), EInputEvent::IE_Pressed);
+	KeyBinding.KeyDelegate.GetDelegateForManualSet().BindUObject(this, &AFrameCaptureManager::OnCaptureKeyPressed);
+	InputComponent->KeyBindings.Add(KeyBinding);
+
+	UE_LOG(LogTemp, Warning, TEXT("Input binding setup complete. Press '%s' to capture!"), *CaptureKey.ToString());
+}
+
+void AFrameCaptureManager::OnCaptureKeyPressed()
+{
+	UE_LOG(LogTemp, Warning, TEXT("Capture key pressed! Capturing frame..."));
+	CaptureNonBlocking();
 }
 
 // Called every frame

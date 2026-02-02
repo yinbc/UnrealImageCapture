@@ -8,6 +8,7 @@ class UMaterial;
 #include "CoreMinimal.h"
 #include "IImageWrapper.h" // Include the header that defines ERGBFormat
 #include "GameFramework/Actor.h"
+#include "InputCoreTypes.h"
 #include "FrameCaptureManager.generated.h"
 
 
@@ -79,9 +80,23 @@ public:
 	UPROPERTY(EditAnywhere, Category="Capture Source")
 	UMaterial* PostProcessMaterial = nullptr;
 
+	// Input Settings - Key to trigger capture
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
+	FKey CaptureKey = EKeys::P;
+
+	// Enable keyboard input for capturing
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
+	bool bEnableKeyboardCapture = true;
+
 protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
+
+	// Setup input bindings
+	void SetupInputBindings();
+
+	// Handle capture key pressed
+	void OnCaptureKeyPressed();
 
 	// RenderRequest Queue
     TQueue<TSharedPtr<FRenderRequestStruct>> RenderRequestQueue;
